@@ -690,6 +690,42 @@ func TestApplyPodTemplateSpecOverrides(t *testing.T) {
 				},
 			},
 		},
+		// New env vars move the base ones to other positions. The patched spec
+		// must not inherit the fields of the base env var that held a position
+		// before ("valueFrom: may not be specified when `value` is not empty").
+		"new env vars keep base valueFrom apart": {
+			original: &corev1.PodTemplateSpec{
+				Spec: corev1.PodSpec{
+					Containers: []corev1.Container{{
+						Name: "service",
+						Env: []corev1.EnvVar{
+							{Name: "POD_IP", ValueFrom: &corev1.EnvVarSource{FieldRef: &corev1.ObjectFieldSelector{FieldPath: "status.podIP"}}},
+							{Name: "SQL_PASSWORD", ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{LocalObjectReference: corev1.LocalObjectReference{Name: "db"}, Key: "password"}}},
+							{Name: "SERVICES", Value: "frontend"},
+						},
+					}},
+				},
+			},
+			override: &v1beta1.PodTemplateSpecOverride{
+				Spec: &apiextensionsv1.JSON{
+					Raw: []byte(`{"containers":[{"name":"service","env":[{"name":"OTEL_TRACES_EXPORTER","value":"otlp"},{"name":"OTEL_SERVICE_NAME","value":"temporal"}]}]}`),
+				},
+			},
+			expected: &corev1.PodTemplateSpec{
+				Spec: corev1.PodSpec{
+					Containers: []corev1.Container{{
+						Name: "service",
+						Env: []corev1.EnvVar{
+							{Name: "OTEL_TRACES_EXPORTER", Value: "otlp"},
+							{Name: "OTEL_SERVICE_NAME", Value: "temporal"},
+							{Name: "POD_IP", ValueFrom: &corev1.EnvVarSource{FieldRef: &corev1.ObjectFieldSelector{FieldPath: "status.podIP"}}},
+							{Name: "SQL_PASSWORD", ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{LocalObjectReference: corev1.LocalObjectReference{Name: "db"}, Key: "password"}}},
+							{Name: "SERVICES", Value: "frontend"},
+						},
+					}},
+				},
+			},
+		},
 	}
 
 	for name, test := range tests {

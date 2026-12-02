@@ -90,7 +90,14 @@ func ApplyPodTemplateSpecOverrides(podTemplate *corev1.PodTemplateSpec, override
 		if err != nil {
 			return fmt.Errorf("can't patch pod template spec: %w", err)
 		}
-		return json.Unmarshal(patched, &podTemplate.Spec)
+		// Decode into a fresh spec: json.Unmarshal into the existing one reuses
+		// its slice elements and keeps the fields the patched JSON leaves out,
+		// so a merge that moves env vars would mix two of them into one.
+		spec := corev1.PodSpec{}
+		if err := json.Unmarshal(patched, &spec); err != nil {
+			return fmt.Errorf("can't unmarshal patched pod template spec: %w", err)
+		}
+		podTemplate.Spec = spec
 	}
 	return nil
 }
@@ -133,7 +140,12 @@ func ApplyDeploymentOverrides(deployment *appsv1.Deployment, override *v1beta1.D
 		if err != nil {
 			return fmt.Errorf("can't apply json patch: %w", err)
 		}
-		return json.Unmarshal(patched, &deployment)
+		// A fresh Deployment, for the same reason as the pod template spec.
+		result := appsv1.Deployment{}
+		if err := json.Unmarshal(patched, &result); err != nil {
+			return fmt.Errorf("can't unmarshal patched deployment: %w", err)
+		}
+		*deployment = result
 	}
 
 	return nil
